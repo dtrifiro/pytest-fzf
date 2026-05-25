@@ -144,7 +144,7 @@ def cli() -> None:
     if not res:
         print(
             f"Could not find `{object_name}` in "
-            + (file if file else " the given code")
+            + (file or " the given code")
             + ".",
             file=sys.stderr,
         )

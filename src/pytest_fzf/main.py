@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import shutil
+import warnings
 
 import pytest
 from iterfzf import iterfzf  # type: ignore[import-untyped]
@@ -64,11 +65,20 @@ def pytest_collection_modifyitems(
     config: pytest.Config,
     items: list[pytest.Function],
 ) -> None:
-    if config.option.fzf is _sentinel:
+    if config.option.fzf is _sentinel and not config.option.use_bat:
         # not enabled
         return
 
-    query = config.option.fzf if config.option.fzf else ""
+    if config.option.use_bat and not BAT_AVAILABLE:
+        warnings.warn(
+            "bat is not installed or not in PATH, falling back to pytest-fzf-preview",
+            UserWarning,
+            stacklevel=2,
+        )
+        config.option.use_bat = False
+
+    fzf_opt = config.option.fzf
+    query = fzf_opt if fzf_opt is not _sentinel and fzf_opt else ""
 
     def fzf_format(test: pytest.Function) -> str:
         """Format a test to be displayed with fzf."""
