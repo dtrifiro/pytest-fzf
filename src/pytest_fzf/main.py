@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 import shutil
+from typing import TYPE_CHECKING
 
 import pytest
 from iterfzf import iterfzf  # type: ignore[import-untyped]
+
+if TYPE_CHECKING:
+    from xdist.workermanage import WorkerController  # type: ignore[import-untyped]
 
 BAT_AVAILABLE = shutil.which("bat")
 BAT_CMD = "bat --color=always --language=python"
@@ -12,6 +16,9 @@ _sentinel = object()
 
 
 PYTEST_FZF_KEY = pytest.StashKey[dict[str, list[pytest.Function]]]()
+
+_WORKER_SELECTION = "pytest_fzf_selection"
+_CONTROLLER_SESSION = pytest.StashKey[pytest.Session]()
 
 FZF_KEYBINDINGS = {
     "ctrl-a": "toggle-all",
@@ -59,15 +66,25 @@ def pytest_collection_finish(session: pytest.Session) -> None:
             writer.write(f"  {test.nodeid}\n")
 
 
-def pytest_collection_modifyitems(
-    session: pytest.Session,  # noqa: ARG001
-    config: pytest.Config,
-    items: list[pytest.Function],
-) -> None:
+def pytest_sessionstart(session: pytest.Session) -> None:
+    session.config.stash[_CONTROLLER_SESSION] = session
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_configure_node(node: WorkerController) -> None:
+    config = node.config
     if config.option.fzf is _sentinel:
-        # not enabled
         return
 
+    if PYTEST_FZF_KEY not in config.stash:
+        # Collect once on the controller, after pytest has created its fixture manager.
+        config.stash[_CONTROLLER_SESSION].perform_collect()
+
+    selection = config.stash[PYTEST_FZF_KEY]["selected"]
+    node.workerinput[_WORKER_SELECTION] = [item.nodeid for item in selection]
+
+
+def _select_nodeids(config: pytest.Config, items: list[pytest.Function]) -> set[str]:
     query = config.option.fzf if config.option.fzf else ""
 
     def fzf_format(test: pytest.Function) -> str:
@@ -101,17 +118,23 @@ def pytest_collection_modifyitems(
         ],
         **kwargs,
     )
-    if not res:
-        items[:] = []
+    return {row.split(" │ ", maxsplit=1)[1] for row in (res or [])}
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_collection_modifyitems(
+    session: pytest.Session,  # noqa: ARG001
+    config: pytest.Config,
+    items: list[pytest.Function],
+) -> None:
+    if config.option.fzf is _sentinel:
         return
 
-    fzf_selection = [
-        nodeid
-        for line_no, _, nodeid in
-        # the selection returned by fzf is formatted with `fzf_format`
-        # re-split it to get the nodeid
-        map(str.split, res)
-    ]
+    workerinput = getattr(config, "workerinput", {})
+    if _WORKER_SELECTION in workerinput:
+        fzf_selection = set(workerinput[_WORKER_SELECTION])
+    else:
+        fzf_selection = _select_nodeids(config, items)
 
     selected = []
     deselected = []
