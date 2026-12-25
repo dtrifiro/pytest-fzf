@@ -37,6 +37,9 @@ pytest --fzf [query]
 pytest --fzf [--fzf-bat-preview] # uses bat as fzf preview command
 ```
 
+With `pytest-xdist`, `pytest -n auto --fzf` prompts once in the main process.
+That process collects the tests for the picker and gives every worker the same selection.
+
 ### Syntax highlighting theme
 
 The theme used for previewing test functions can be set using `PYTEST_FZF_THEME` (or `BAT_THEME`, if you use `bat`, see [sharkdp/bat](https://github.com/sharkdp/bat)):
